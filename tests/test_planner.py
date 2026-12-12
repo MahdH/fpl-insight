@@ -9,6 +9,7 @@ from app.planner import (
     OBJECTIVES,
     build_plan,
     estimate_sell_prices,
+    marginal_gains,
     pair_swaps,
     pick_captains,
     sell_reason,
@@ -318,3 +319,118 @@ def test_pick_captains_ranks_by_next_gameweek():
 )
 def test_sell_reasons(player, minutes_security, expected):
     assert sell_reason(player, {"minutes_security": minutes_security}) == expected
+
+
+# ---------- Marginal gains ----------
+
+
+def fifteen(values):
+    """A legal 2/5/5/3 squad of ids 1-15 and their values. Ids 1-2 are keepers, 13-15 forwards."""
+    layout = [1] * 2 + [2] * 5 + [3] * 5 + [4] * 3
+    squad = [make_player(i, i, position) for i, position in enumerate(layout, start=1)]
+    return squad, {p["id"]: values[p["id"]] for p in squad}
+
+
+def swapped(squad, out_id, into):
+    return [into if p["id"] == out_id else p for p in squad]
+
+
+def test_a_backup_keeper_upgrade_is_worth_far_less_than_the_raw_difference():
+    # The squad's starting keeper (8) is better than the backup (0). Buying a keeper worth 10 in the
+    # backup's place makes him the starter and demotes the 8 to a bench keeper worth 15% of his points.
+    values = {i: 5.0 for i in range(1, 16)} | {1: 8.0, 2: 0.0, 15: 20.0}
+    before, values = fifteen(values)
+    new_keeper = make_player(99, 99, 1)
+    values[99] = 10.0
+    after = swapped(before, 2, new_keeper)
+    rules = squad_rules({})
+
+    (gain,) = marginal_gains(after, [(before[1], new_keeper)], values, rules, bench_value=0.15)
+
+    # Not the raw 10 - 0 = 10 the old card showed: a 2-point starter upgrade plus bench cover.
+    assert gain == pytest.approx((10 - 8) + 0.15 * 8)
+
+
+def test_a_keeper_no_better_than_the_starter_only_adds_bench_cover():
+    values = {i: 5.0 for i in range(1, 16)} | {1: 8.0, 2: 0.0, 15: 20.0}
+    before, values = fifteen(values)
+    twin = make_player(98, 98, 1)
+    values[98] = 7.9  # a hair below the starter, as with Verbruggen against Becker
+    (gain,) = marginal_gains(swapped(before, 2, twin), [(before[1], twin)], values, squad_rules({}), bench_value=0.15)
+    assert gain == pytest.approx(0.15 * 7.9)
+
+
+def test_replacing_a_starter_with_a_better_player_counts_the_full_difference():
+    values = {i: 5.0 for i in range(1, 16)} | {1: 8.0, 2: 0.0, 15: 20.0}
+    before, values = fifteen(values)
+    better = make_player(97, 97, 3)
+    values[97] = 9.0  # replaces a starting midfielder worth 5
+    out = before[7]  # a midfielder
+    (gain,) = marginal_gains(swapped(before, out["id"], better), [(out, better)], values, squad_rules({}), bench_value=0.15)
+    assert gain == pytest.approx(9.0 - 5.0)
+
+
+def test_a_swap_that_only_frees_money_can_have_a_small_negative_gain():
+    values = {i: 5.0 for i in range(1, 16)} | {1: 8.0, 2: 0.0, 15: 20.0}
+    before, values = fifteen(values)
+    cheaper = make_player(96, 96, 1)
+    values[96] = 7.5  # a slightly worse starting keeper, bought to fund something better elsewhere
+    (gain,) = marginal_gains(swapped(before, 1, cheaper), [(before[0], cheaper)], values, squad_rules({}), bench_value=0.15)
+    assert gain == pytest.approx(-0.5)
+
+
+def test_a_weaker_player_who_only_reaches_the_bench_costs_a_fraction_of_the_difference():
+    # Five equal midfielders, so a slightly worse one is simply left out of the XI.
+    values = {i: 5.0 for i in range(1, 16)} | {1: 8.0, 2: 0.0, 15: 20.0}
+    before, values = fifteen(values)
+    weaker = make_player(94, 94, 3)
+    values[94] = 4.5
+    (gain,) = marginal_gains(swapped(before, 8, weaker), [(before[7], weaker)], values, squad_rules({}), bench_value=0.15)
+    assert gain == pytest.approx(0.15 * (4.5 - 5.0))
+
+
+def test_a_buy_who_becomes_captain_is_worth_more_than_his_raw_difference():
+    # The captain's points count twice, so the best player in the XI is worth his value a second time.
+    values = {i: 5.0 for i in range(1, 16)} | {1: 8.0, 2: 0.0, 15: 20.0}
+    before, values = fifteen(values)
+    star = make_player(93, 93, 3)
+    values[93] = 30.0  # beats the 20-point forward, so he takes the armband
+    (gain,) = marginal_gains(swapped(before, 8, star), [(before[7], star)], values, squad_rules({}), bench_value=0.15)
+    assert gain == pytest.approx((30 - 5) + (30 - 20))
+
+
+def test_marginal_gains_do_not_mutate_inputs():
+    values = {i: 5.0 for i in range(1, 16)}
+    before, values = fifteen(values)
+    better = make_player(95, 95, 3)
+    values[95] = 6.0
+    after = swapped(before, before[7]["id"], better)
+    snapshot = copy.deepcopy((after, values))
+    marginal_gains(after, [(before[7], better)], values, squad_rules({}), bench_value=0.15)
+    assert (after, values) == snapshot
+
+
+def test_a_single_swap_plan_gains_exactly_what_the_plan_gains(setup):
+    _, _, _, _, plan = setup
+    result = plan(transfers=1, free=1)
+    assert len(result.swaps) == 1
+    assert result.swaps[0].xp_gain == pytest.approx(result.new_xp - result.current_xp)
+
+
+def test_swaps_report_what_each_one_adds_not_the_raw_player_difference(setup):
+    _, projections, _, _, plan = setup
+    result = plan(transfers=4, free=4)
+    raw = {s.into["id"]: projections[s.into["id"]]["xp_horizon"] - projections[s.out["id"]]["xp_horizon"] for s in result.swaps}
+    assert any(abs(s.xp_gain - raw[s.into["id"]]) > 0.5 for s in result.swaps)  # bench and keeper slots differ
+    total = result.new_xp - result.current_xp
+    assert sum(s.xp_gain for s in result.swaps) == pytest.approx(total, abs=0.15 * total + 1.0)  # close, as swaps interact
+
+
+def test_bench_boost_counts_the_bench_in_full():
+    # With every player scoring, the bench slot's raw difference is its real gain (no 15% discount).
+    values = {i: 5.0 for i in range(1, 16)} | {1: 8.0, 2: 0.0, 15: 20.0}
+    before, values = fifteen(values)
+    new_keeper = make_player(99, 99, 1)
+    values[99] = 10.0
+    (gain,) = marginal_gains(swapped(before, 2, new_keeper), [(before[1], new_keeper)], values, squad_rules({}), bench_value=1.0)
+    assert gain == pytest.approx(10.0)  # (10 - 8) as starter plus the demoted 8 scoring in full on the bench

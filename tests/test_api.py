@@ -339,3 +339,9 @@ def test_planning_does_not_mutate_cached_data(league_api, league):
     for query in ("", "?transfers=4", "?chip=wildcard", "?chip=freehit", "?chip=bboost"):
         assert league_api.client.get(f"/api/transfer-suggestions/7{query}").status_code == 200
     assert (bootstrap, fixtures, league_api.squad, league_api.history) == before
+
+
+def test_a_single_transfer_card_matches_the_plan_total(league_api):
+    data = plan(league_api, "?transfers=1")
+    assert data["summary"]["transfers_used"] == 1
+    assert data["suggestions"][0]["xp_gain"] == pytest.approx(data["summary"]["xp_gain"], abs=0.11)

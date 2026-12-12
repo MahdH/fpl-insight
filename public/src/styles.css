@@ -1663,6 +1663,13 @@ svg {
     border-top: 1px solid var(--line);
 }
 
+.chip--loss {
+    border-color: transparent;
+    background: rgba(20, 20, 18, 0.07);
+    color: var(--ink-2);
+    font-weight: 600;
+}
+
 .chip--gain {
     border-color: transparent;
     background: #d5f0c8;

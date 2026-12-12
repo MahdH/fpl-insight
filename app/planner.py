@@ -39,7 +39,7 @@ OBJECTIVES = {
 class Swap(NamedTuple):
     out: dict
     into: dict
-    xp_gain: float  # buy minus sell, over the plan's horizon
+    xp_gain: float  # what the swap adds to the lineup over the plan's horizon, given the other swaps
     xp_gain_next: float  # same, next gameweek only
     cost_change: float  # £m the buy costs beyond the sale; negative means money back
     reason: str  # why the sold player is the one to move
@@ -116,6 +116,23 @@ def pair_swaps(leaving, joining, values, projections):
     return pairs
 
 
+def marginal_gains(new_squad, pairs, values, rules, bench_value):
+    """What each (out, into) swap adds to the lineup, given the plan's other swaps are made.
+
+    The raw difference between two players overstates a swap whenever the new player doesn't start,
+    for instance a backup keeper who only replaces another backup. Re-scoring the best lineup with
+    and without the swap measures what it actually changes. The gains don't add up exactly to the
+    plan's total, because swaps can interact (two defenders competing for the same place).
+    """
+    full = best_lineup(new_squad, values, rules, bench_value).value
+    gains = []
+    for out, into in pairs:
+        without = [out if p["id"] == into["id"] else p for p in new_squad]
+        gain = full - best_lineup(without, values, rules, bench_value).value
+        gains.append(gain if abs(gain) > 1e-9 else 0.0)
+    return gains
+
+
 def build_plan(master, projections, squad, bank, squad_value, chip, transfers, free_transfers):
     """Plan the best squad for `chip`.
 
@@ -158,16 +175,20 @@ def build_plan(master, projections, squad, bank, squad_value, chip, transfers, f
     kept, owned = set(chosen), set(current_ids)
     leaving = [p for p in squad if p["id"] not in kept]
     joining = [p for p in new_squad if p["id"] not in owned]
+    pairs = pair_swaps(leaving, joining, values, projections)
+    next_values = {pid: projection["xp_next"] for pid, projection in projections.items()}
+    gains = marginal_gains(new_squad, pairs, values, rules, bench_value)
+    gains_next = marginal_gains(new_squad, pairs, next_values, rules, bench_value)
     swaps = [
         Swap(
             out=out,
             into=into,
-            xp_gain=values[into["id"]] - values[out["id"]],
-            xp_gain_next=projections[into["id"]]["xp_next"] - projections[out["id"]]["xp_next"],
+            xp_gain=gain,
+            xp_gain_next=gain_next,
             cost_change=round(((into.get("now_cost") or 0) - sell_prices[out["id"]]) / 10, 1),
             reason=sell_reason(out, projections[out["id"]]),
         )
-        for out, into in pair_swaps(leaving, joining, values, projections)
+        for (out, into), gain, gain_next in zip(pairs, gains, gains_next)
     ]
     swaps.sort(key=lambda swap: (-swap.xp_gain, swap.out["id"]))
 

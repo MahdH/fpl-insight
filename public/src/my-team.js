@@ -259,6 +259,10 @@ function showSquad() {
 
 const signed = (value) => `${value < 0 ? "−" : "+"}${Math.abs(value).toFixed(1)}`;
 
+// A swap can lose a little expected points when it mainly frees money for a better one, so its chip
+// is only green when it gains. Values are already rounded to one decimal, so "-0.0" can't appear.
+const gainChip = (gain) => `chip chip--sm ${gain < 0 ? "chip--loss" : "chip--gain"}`;
+
 function renderSummary(plan) {
     const summary = plan.summary;
     const box = $("plan-summary");
@@ -346,7 +350,7 @@ function swapCard(swap, i) {
                 ${swapSide(swap.in, "in")}
             </div>
             <div class="swap__foot">
-                <span class="chip chip--sm chip--gain">${esc(signed(swap.xp_gain))} xP</span>
+                <span class="${gainChip(swap.xp_gain)}">${esc(signed(swap.xp_gain))} xP</span>
                 <span class="chip chip--sm">${esc(costLabel(swap.cost_change))}</span>
                 <p class="swap__reason">${esc(swap.reason)}</p>
             </div>
@@ -367,7 +371,7 @@ function swapRow(swap, i) {
                 <p class="swap__name">${esc(swap.in.name)}</p>
                 <p class="swap__meta">${esc(swap.in.price)}</p>
             </div>
-            <span class="chip chip--sm chip--gain">${esc(signed(swap.xp_gain))}</span>
+            <span class="${gainChip(swap.xp_gain)}">${esc(signed(swap.xp_gain))}</span>
             <p class="swap-row__reason"><b>${esc(POSITIONS[swap.out.position])}</b> · ${esc(swap.reason)}</p>
         </article>`;
 }
