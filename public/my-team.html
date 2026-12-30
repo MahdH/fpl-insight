@@ -46,6 +46,10 @@
 
             <main class="main" id="main">
                 <div class="team">
+                    <div class="meta" data-reveal>
+                        <span class="chip"><svg class="icon" aria-hidden="true"><use href="/src/icons.svg#i-calendar"/></svg><span id="today">Today</span></span>
+                        <span id="deadline" class="chip chip--deadline" hidden><svg class="icon" aria-hidden="true"><use href="/src/icons.svg#i-clock"/></svg><span id="deadline-text"></span></span>
+                    </div>
                     <div class="team__intro">
                         <header class="greet" data-reveal>
                             <h1>
@@ -77,17 +81,25 @@
                             <button type="button" data-view="current" aria-pressed="true">Current squad</button>
                             <button type="button" data-view="plan" id="pitch-toggle-plan" aria-pressed="false">After transfers</button>
                         </div>
-                        <section class="card card--green pitch" aria-label="Starting XI" data-reveal>
-                            <span class="pitch__line pitch__line--outer" aria-hidden="true"></span>
-                            <span class="pitch__line pitch__line--half" aria-hidden="true"></span>
-                            <span class="pitch__line pitch__line--circle" aria-hidden="true"></span>
-                            <span class="pitch__line pitch__line--box-top" aria-hidden="true"></span>
-                            <span class="pitch__line pitch__line--box-bottom" aria-hidden="true"></span>
+                        <section id="pitch" class="card card--green pitch" aria-label="Starting XI" data-view="3d" data-reveal>
+                            <div class="pitch__modes" role="group" aria-label="Pitch view">
+                                <button type="button" data-mode="3d" aria-pressed="true">3D</button>
+                                <button type="button" data-mode="flat" aria-pressed="false">Flat</button>
+                            </div>
+                            <div class="pitch__scene">
+                                <div class="pitch__field">
+                                    <span class="pitch__line pitch__line--outer" aria-hidden="true"></span>
+                                    <span class="pitch__line pitch__line--half" aria-hidden="true"></span>
+                                    <span class="pitch__line pitch__line--circle" aria-hidden="true"></span>
+                                    <span class="pitch__line pitch__line--box-top" aria-hidden="true"></span>
+                                    <span class="pitch__line pitch__line--box-bottom" aria-hidden="true"></span>
 
-                            <div id="pitch-gk" class="pitch__row"></div>
-                            <div id="pitch-def" class="pitch__row"></div>
-                            <div id="pitch-mid" class="pitch__row"></div>
-                            <div id="pitch-fwd" class="pitch__row"></div>
+                                    <div id="pitch-gk" class="pitch__row"></div>
+                                    <div id="pitch-def" class="pitch__row"></div>
+                                    <div id="pitch-mid" class="pitch__row"></div>
+                                    <div id="pitch-fwd" class="pitch__row"></div>
+                                </div>
+                            </div>
 
                             <p id="pitch-empty" class="pitch__empty">Enter your Team ID to load your squad</p>
                         </section>

@@ -133,12 +133,48 @@ export function initChrome() {
     }
 }
 
-// Season label comes from the API; the page works fine without it.
+// "in 2d 3h", "in 5h 12m", "in 42m": how long until a moment, in the two biggest units.
+export function timeUntil(date, now = Date.now()) {
+    const minutes = Math.floor((date.getTime() - now) / 60000);
+    if (minutes < 1) return "any moment";
+    const days = Math.floor(minutes / 1440);
+    const hours = Math.floor((minutes % 1440) / 60);
+    if (days) return `in ${days}d ${hours}h`;
+    if (hours) return `in ${hours}h ${minutes % 60}m`;
+    return `in ${minutes}m`;
+}
+
+// The next transfer deadline sits beside today's date, counting down in the viewer's own time zone.
+let deadlineTimer;
+export function showDeadline(deadline) {
+    const chip = $("deadline");
+    const label = $("deadline-text");
+    clearInterval(deadlineTimer);
+    const date = deadline ? new Date(deadline.deadline) : null;
+    if (!chip || !label || !date || Number.isNaN(date.getTime())) return;
+
+    const when = date.toLocaleString("en-US", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    const render = () => {
+        if (date.getTime() <= Date.now()) {
+            chip.hidden = true;
+            clearInterval(deadlineTimer);
+            return;
+        }
+        label.innerHTML = `<b>GW${esc(deadline.gameweek)} deadline</b> · ${esc(when)} · ${esc(timeUntil(date))}`;
+        chip.title = `Transfers for Gameweek ${deadline.gameweek} lock at ${date.toLocaleString()}`;
+        chip.hidden = false;
+    };
+    render();
+    deadlineTimer = setInterval(render, 30000);
+}
+
+// Season label and the next deadline come from the API; the page works fine without them.
 export async function loadSeasonLabel() {
     try {
         const res = await fetch("/api/system-status");
         const status = await res.json();
         document.querySelectorAll(".js-season").forEach((el) => setText(el, status.season_label));
+        showDeadline(status.next_deadline);
     } catch (error) {
         console.error("System status check failed.", error);
         document.querySelectorAll(".js-season").forEach((el) => setText(el, "FPL"));

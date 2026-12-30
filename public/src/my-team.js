@@ -54,6 +54,33 @@ $("pitch-toggle").addEventListener("click", (event) => {
     showSquad();
 });
 
+// 3D is the default view of the pitch; Flat is the plain top-down one. The choice is remembered.
+const pitch = $("pitch");
+
+function setPitchMode(mode, { save = true } = {}) {
+    pitch.dataset.view = mode;
+    pitch.querySelectorAll(".pitch__modes button").forEach((button) => {
+        button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+    });
+    if (!save) return;
+    try {
+        localStorage.setItem("fpl-pitch-view", mode);
+    } catch {
+        /* storage can be blocked; the choice just won't be remembered */
+    }
+}
+
+try {
+    if (localStorage.getItem("fpl-pitch-view") === "flat") setPitchMode("flat", { save: false });
+} catch {
+    /* ignore */
+}
+
+pitch.querySelector(".pitch__modes").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-mode]");
+    if (button) setPitchMode(button.dataset.mode);
+});
+
 // ---------- Loading a team ----------
 
 function setTeamHeader({ name, meta, gameweek }) {
@@ -123,7 +150,7 @@ async function loadManagerTeam() {
 
         input.blur();
         if (window.matchMedia("(max-width: 1023px)").matches) {
-            $("pitch-empty").closest(".pitch").scrollIntoView({ behavior: "smooth", block: "start" });
+            pitch.scrollIntoView({ behavior: "smooth", block: "start" });
         }
     } catch (error) {
         console.error(error);
@@ -420,15 +447,20 @@ function playerToken(player, order) {
     if (player.is_captain) badge = `<span class="player__badge" title="Captain">C</span>`;
     else if (player.is_vice_captain) badge = `<span class="player__badge player__badge--v" title="Vice-captain">V</span>`;
 
+    // The stand keeps the player upright when the pitch is tilted into 3D; the body does the entrance.
     return `
         <div class="player${player.is_new ? " player--new" : ""}" style="--i: ${order}">
-            <div class="player__img">
-                <span class="avatar"><img alt="" /></span>
-                ${badge}
-                ${player.is_new ? `<span class="player__new">New</span>` : ""}
+            <div class="player__stand">
+                <div class="player__body">
+                    <div class="player__img">
+                        <span class="avatar"><img alt="" /></span>
+                        ${badge}
+                        ${player.is_new ? `<span class="player__new">New</span>` : ""}
+                    </div>
+                    <span class="player__name">${esc(player.name)}</span>
+                    <span class="player__price">${esc(player.price)}</span>
+                </div>
             </div>
-            <span class="player__name">${esc(player.name)}</span>
-            <span class="player__price">${esc(player.price)}</span>
         </div>`;
 }
 

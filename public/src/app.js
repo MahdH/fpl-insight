@@ -43,6 +43,29 @@ function clearSkeletons() {
     }
 }
 
+// "9 pts in GW18 · 2 goals" next to a few small bars for the three gameweeks before: just enough to
+// show he's in form, without turning the card into a stats table.
+function lastGameweekHTML(form) {
+    if (!form) return "";
+    const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+    const detail = [form.goals && plural(form.goals, "goal"), form.assists && plural(form.assists, "assist")].filter(Boolean);
+    const line = form.minutes === 0 ? `Didn't play in GW${form.gameweek}` : `<b>${esc(plural(form.points, "pt"))}</b> in GW${esc(form.gameweek)}`;
+    const peak = Math.max(8, ...form.recent.map((r) => r.points));
+    const bars = form.recent
+        .map((r) => `<i style="--h: ${Math.max(14, Math.round((Math.max(r.points, 0) / peak) * 100))}%" title="GW${esc(r.gameweek)}: ${esc(r.points)} pts"></i>`)
+        .join("");
+    const trail = form.recent.map((r) => `GW${r.gameweek} ${r.points}`).join(", ");
+    return `<span class="last__text">${line}${detail.length ? ` · ${esc(detail.join(", "))}` : ""}</span>
+        <span class="last__bars" role="img" aria-label="Points in recent gameweeks: ${esc(trail)}">${bars}</span>`;
+}
+
+function showLastGameweek(id, form) {
+    const el = $(id);
+    if (!el || !form) return;
+    el.innerHTML = lastGameweekHTML(form);
+    el.hidden = false;
+}
+
 function populateTopPicks(data) {
     if (!data || data.length < 3) return;
     const [first, second, third] = data;
@@ -55,12 +78,14 @@ function populateTopPicks(data) {
     countUp("pick-0-index", xp(first.custom_index));
     countUp("pick-0-proj", first.projected_points);
     countUp("pick-0-own", first.ownership_percent);
+    showLastGameweek("pick-0-last", first.last_gameweek);
 
     [second, third].forEach((pick, i) => {
         const n = i + 1;
         setImage(`pick-${n}-img`, [pick.image_url]);
         setText(`pick-${n}-name`, pick.name);
         countUp(`pick-${n}-index`, xp(pick.custom_index));
+        showLastGameweek(`pick-${n}-last`, pick.last_gameweek);
         fill(`pick-${n}-bar`, (pick.custom_index / first.custom_index) * 100);
     });
 }
@@ -76,9 +101,23 @@ function populateRiskAlert(data) {
         return;
     }
 
+    // A 75% doubt isn't an injury crisis, so the card stays calm for it and goes red only when he's
+    // unlikely to play.
+    card.dataset.severity = data.severity || "out";
+    if (data.label) setText("risk-label", data.label);
+
     setImage("risk-img", [data.image_url]);
     setText("risk-name", data.name);
-    setText("risk-reason", data.reason);
+    setText("risk-reason", data.headline || data.reason);
+
+    if (data.advice) {
+        setText("risk-advice", data.advice);
+        $("risk-advice").hidden = false;
+    }
+    if (data.context) {
+        setText("risk-context", data.context);
+        $("risk-context").hidden = false;
+    }
 
     const chance = parseFloat(data.chance);
     countUp("risk-chance", String(chance));

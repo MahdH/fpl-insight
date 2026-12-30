@@ -56,6 +56,7 @@
 
                     <div class="meta" data-reveal>
                         <span class="chip"><svg class="icon" aria-hidden="true"><use href="/src/icons.svg#i-calendar"/></svg><span id="today">Today</span></span>
+                        <span id="deadline" class="chip chip--deadline" hidden><svg class="icon" aria-hidden="true"><use href="/src/icons.svg#i-clock"/></svg><span id="deadline-text"></span></span>
                     </div>
 
                     <!-- Hero: Top forward pick -->
@@ -102,6 +103,7 @@
                         <div class="hero__id">
                             <h2 id="pick-0-name" class="hero__name skel">Loading player</h2>
                             <p id="pick-0-sub" class="hero__sub">FWD</p>
+                            <p id="pick-0-last" class="last last--center" hidden></p>
                         </div>
                     </section>
 
@@ -109,7 +111,7 @@
                     <div class="cards">
                         <article class="card card--rose risk span-2" data-reveal>
                             <div class="card__top">
-                                <span class="label">Transfer out</span>
+                                <span id="risk-label" class="label">Transfer out</span>
                                 <span class="badge"><svg class="icon" aria-hidden="true"><use href="/src/icons.svg#i-trend-down"/></svg></span>
                             </div>
                             <div class="risk__who">
@@ -119,10 +121,12 @@
                                     <p id="risk-reason" class="risk__reason skel">Checking injury news and availability</p>
                                 </div>
                             </div>
+                            <p id="risk-advice" class="risk__advice" hidden></p>
                             <div class="risk__foot" id="risk-foot">
                                 <div>
                                     <span class="label-sm">Chance of playing</span>
                                     <p class="metric"><span id="risk-chance" class="skel">00</span><small>%</small></p>
+                                    <p id="risk-context" class="label-sm risk__context" hidden></p>
                                 </div>
                                 <svg class="gauge" viewBox="0 0 100 56" aria-hidden="true">
                                     <path class="gauge__track" pathLength="100" d="M10 50A40 40 0 0 1 90 50" />
@@ -158,10 +162,11 @@
                                 <div>
                                     <p id="pick-1-name" class="pick__name skel">Loading name</p>
                                     <p class="label-sm">FWD</p>
+                                    <p id="pick-1-last" class="last" hidden></p>
                                 </div>
                             </div>
                             <div class="pick__foot">
-                                <span class="label-sm">xP · next 5 GWs</span>
+                                <span class="label-sm">Predicted · next 5 GWs</span>
                                 <p class="metric"><span id="pick-1-index" class="skel">00.0</span></p>
                                 <div class="bar"><i id="pick-1-bar"></i></div>
                             </div>
@@ -177,10 +182,11 @@
                                 <div>
                                     <p id="pick-2-name" class="pick__name skel">Loading name</p>
                                     <p class="label-sm">FWD</p>
+                                    <p id="pick-2-last" class="last" hidden></p>
                                 </div>
                             </div>
                             <div class="pick__foot">
-                                <span class="label-sm">xP · next 5 GWs</span>
+                                <span class="label-sm">Predicted · next 5 GWs</span>
                                 <p class="metric"><span id="pick-2-index" class="skel">00.0</span></p>
                                 <div class="bar"><i id="pick-2-bar"></i></div>
                             </div>

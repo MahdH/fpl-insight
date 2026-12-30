@@ -1314,28 +1314,99 @@ svg {
 
 .pitch {
     position: relative;
-    display: grid;
-    grid-template-rows: repeat(4, 1fr);
-    aspect-ratio: 3 / 4.15;
-    padding: 28px 10px;
-    border: 1px solid rgba(255, 255, 255, 0.7);
-    background: repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0 12.5%, transparent 12.5% 25%),
-        linear-gradient(180deg, #cdeec1 0%, #b7e5a9 100%);
-}
-
-.pitch {
+    padding: 12px 10px 8px;
+    overflow: hidden;
     scroll-margin-top: 72px;
-}
-
-@media (min-width: 768px) {
-    .pitch {
-        aspect-ratio: 4 / 3.4;
-    }
+    border: 1px solid rgba(255, 255, 255, 0.7);
 }
 
 @media (hover: hover) {
     .pitch:hover {
         transform: none;
+    }
+}
+
+/* 3D / Flat switch */
+
+.pitch__modes {
+    position: absolute;
+    z-index: 5;
+    top: 12px;
+    right: 12px;
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.72);
+    box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.pitch__modes button {
+    padding: 5px 12px;
+    border: 0;
+    border-radius: 99px;
+    background: none;
+    color: var(--ink-2);
+    font: 600 12px/1 var(--font);
+    cursor: pointer;
+    transition: background 0.25s var(--ease), color 0.25s var(--ease);
+}
+
+.pitch__modes button[aria-pressed="true"] {
+    background: var(--ink);
+    color: #fff;
+}
+
+/* The pitch is a flat plane tilted back in perspective, so the goalkeeper stands at the far end and
+   the forwards are closest to you. Each player is counter-rotated to stand upright on the grass. */
+
+.pitch {
+    --tilt: 40deg;
+}
+
+.pitch__scene {
+    position: relative;
+    perspective: 800px;
+    perspective-origin: 50% 30%;
+    aspect-ratio: 1 / 1.3;
+}
+
+/* Tilting a plane back shortens it, so the field is drawn taller than the scene to fill it. */
+.pitch__field {
+    position: absolute;
+    left: 4%;
+    right: 4%;
+    bottom: 1%;
+    height: 146%;
+    display: grid;
+    grid-template-rows: repeat(4, 1fr);
+    padding: 26px 8px;
+    border-radius: 22px;
+    background: repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0 12.5%, transparent 12.5% 25%),
+        linear-gradient(180deg, #a6dc96 0%, #84cf73 55%, #6fc25f 100%);
+    box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.55), 0 36px 40px -18px rgba(14, 62, 30, 0.45);
+    transform-style: preserve-3d;
+    transform-origin: 50% 100%;
+    transform: rotateX(var(--tilt));
+    transition: transform 0.9s var(--ease);
+}
+
+.pitch[data-view="flat"] .pitch__scene {
+    perspective: none;
+    aspect-ratio: 3 / 4.15;
+}
+
+.pitch[data-view="flat"] .pitch__field {
+    inset: 0;
+    height: auto;
+    background: repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0 12.5%, transparent 12.5% 25%),
+        linear-gradient(180deg, #cdeec1 0%, #b7e5a9 100%);
+    box-shadow: none;
+    transform: none;
+}
+
+@media (min-width: 768px) {
+    .pitch[data-view="flat"] .pitch__scene {
+        aspect-ratio: 4 / 3.4;
     }
 }
 
@@ -1393,6 +1464,7 @@ svg {
     align-items: center;
     justify-content: space-around;
     min-width: 0;
+    transform-style: preserve-3d;
 }
 
 .pitch__empty {
@@ -1418,11 +1490,58 @@ svg {
 }
 
 .player {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
     flex: 1 1 0;
     max-width: 96px;
+    min-width: 0;
+    transform-style: preserve-3d;
+}
+
+/* Soft shadow on the grass under each player (3D only). */
+.player::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -3px;
+    width: 78%;
+    height: 14px;
+    transform: translateX(-50%);
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(10, 52, 24, 0.38), transparent);
+    opacity: 0;
+    transition: opacity 0.9s var(--ease);
+}
+
+.pitch[data-view="3d"] .player::after {
+    opacity: 1;
+}
+
+.player__stand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    transform-style: preserve-3d;
+    transform-origin: 50% 100%;
+    transition: transform 0.9s var(--ease);
+}
+
+.pitch[data-view="3d"] .player .avatar {
+    --s: clamp(40px, 10.5vw, 54px);
+}
+
+.pitch[data-view="3d"] .player__stand {
+    transform: rotateX(calc(var(--tilt) * -1));
+}
+
+.player__body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
     min-width: 0;
     animation: pop 0.55s var(--ease) backwards;
     animation-delay: calc(var(--i, 0) * 45ms);
@@ -2129,4 +2248,118 @@ svg {
     @view-transition {
         navigation: none;
     }
+}
+
+
+/* Next transfer deadline, beside today's date */
+
+.chip--deadline {
+    height: auto;
+    min-height: 32px;
+    padding: 6px 14px;
+    white-space: normal;
+    line-height: 1.25;
+    border-color: rgba(255, 255, 255, 0.7);
+    background: linear-gradient(145deg, #ffe6d2, #ffdcbd);
+    color: var(--peach-ink);
+}
+
+.chip--deadline .icon {
+    flex-shrink: 0;
+}
+
+.chip--deadline b {
+    font-weight: 600;
+}
+
+/* "What he did last gameweek", kept to one quiet line */
+
+.last {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 5px;
+    font-size: 12.5px;
+    line-height: 1.3;
+    color: var(--muted);
+}
+
+.last[hidden] {
+    display: none;
+}
+
+.last b {
+    font-weight: 600;
+    color: var(--green-ink);
+}
+
+.last--center {
+    justify-content: center;
+    margin-top: 8px;
+}
+
+.last__bars {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 3px;
+    height: 18px;
+    flex-shrink: 0;
+}
+
+.last__bars i {
+    width: 6px;
+    height: var(--h);
+    border-radius: 2px;
+    background: var(--green-dot);
+    opacity: 0.5;
+}
+
+.last__bars i:last-child {
+    opacity: 1;
+}
+
+/* A small doubt (75%) reads as a watch item, not an emergency: the card is peach and orange. Red is
+   kept for players who are unlikely to play. */
+
+.risk[data-severity="minor"],
+.risk[data-severity="doubtful"] {
+    background: radial-gradient(110% 80% at 100% 55%, rgba(255, 190, 130, 0.5), transparent 62%),
+        radial-gradient(120% 90% at 0% 100%, rgba(255, 255, 255, 0.65), transparent 60%),
+        linear-gradient(145deg, #ffe6d2 0%, #ffdcbd 100%);
+}
+
+.risk[data-severity="minor"] .risk__reason,
+.risk[data-severity="doubtful"] .risk__reason {
+    color: var(--peach-ink);
+}
+
+.risk[data-severity="minor"] .risk__chip,
+.risk[data-severity="doubtful"] .risk__chip {
+    color: var(--peach-ink);
+}
+
+.risk[data-severity="minor"] .gauge__track,
+.risk[data-severity="doubtful"] .gauge__track {
+    stroke: rgba(234, 138, 48, 0.2);
+}
+
+.risk[data-severity="minor"] .gauge__val,
+.risk[data-severity="doubtful"] .gauge__val {
+    stroke: var(--orange);
+}
+
+.risk__advice {
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--ink-2);
+}
+
+.risk__advice[hidden],
+.risk__context[hidden] {
+    display: none;
+}
+
+.risk__context {
+    margin-top: 6px;
+    max-width: 24ch;
 }

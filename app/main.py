@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
 from typing import Literal, Optional
@@ -51,6 +53,7 @@ fixture_cache = TTLCache(maxsize=1, ttl=3600)
 manager_cache = TTLCache(maxsize=512, ttl=120)
 entry_cache = TTLCache(maxsize=512, ttl=600)
 history_cache = TTLCache(maxsize=512, ttl=120)
+player_cache = TTLCache(maxsize=256, ttl=600)
 
 IS_SEASON_ACTIVE = False  # The master switch
 
@@ -109,6 +112,53 @@ def fetch_manager_entry(manager_id):
 def fetch_manager_history(manager_id):
     """A manager's season so far: transfers made each gameweek and the chips they've played, or None."""
     return fetch_manager_json(history_cache, manager_id, f"{FPL_API}/entry/{manager_id}/history/")
+
+
+def fetch_player_history(player_id):
+    """A player's gameweek-by-gameweek results this season, or None."""
+    summary = fetch_manager_json(player_cache, player_id, f"{FPL_API}/element-summary/{player_id}/")
+    return summary.get("history") if isinstance(summary, dict) else None
+
+
+def next_deadline(master, now=None):
+    """The next transfer deadline: {"gameweek", "name", "deadline"} (UTC ISO time), or None."""
+    now = now or datetime.now(timezone.utc)
+    upcoming = []
+    for event in master.get("events", []):
+        raw = event.get("deadline_time")
+        if not raw:
+            continue
+        try:
+            deadline = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if deadline > now:
+            upcoming.append((deadline, event))
+    if not upcoming:
+        return None
+    deadline, event = min(upcoming, key=lambda item: item[0])
+    return {"gameweek": event["id"], "name": event.get("name") or f"Gameweek {event['id']}", "deadline": event["deadline_time"]}
+
+
+def recent_form(history, games=3):
+    """How a player did in his latest finished gameweeks, or None if he hasn't had one.
+
+    `latest` is the most recent gameweek (a double gameweek adds its fixtures together) and `recent`
+    is the points from the last few, oldest first.
+    """
+    rounds = {}
+    for row in history or []:
+        if row.get("team_h_score") is None:  # not played yet
+            continue
+        entry = rounds.setdefault(row["round"], {"gameweek": row["round"], "points": 0, "goals": 0, "assists": 0, "minutes": 0})
+        entry["points"] += row.get("total_points", 0)
+        entry["goals"] += row.get("goals_scored", 0)
+        entry["assists"] += row.get("assists", 0)
+        entry["minutes"] += row.get("minutes", 0)
+    if not rounds:
+        return None
+    ordered = [rounds[number] for number in sorted(rounds)]
+    return {**ordered[-1], "recent": [{"gameweek": r["gameweek"], "points": r["points"]} for r in ordered[-games:]]}
 
 
 def load_projections():
@@ -179,10 +229,15 @@ def squad_card(player, is_captain=False, is_vice_captain=False, multiplier=1, is
 
 
 @app.get("/api/system-status")
-async def get_system_status():
+def get_system_status():
+    try:
+        deadline = next_deadline(fetch_master_fpl_data())
+    except requests.RequestException:
+        deadline = None  # the label still shows; only the deadline chip is missing
     return {
         "is_season_active": IS_SEASON_ACTIVE,
-        "season_label": "26/27 SEASON"
+        "season_label": "26/27 SEASON",
+        "next_deadline": deadline,
     }
 
 
@@ -360,6 +415,10 @@ def format_plan(plan, master, projections):
 def get_top_picks():
     master_data, projections, _ = load_projections()
     forwards = [p for p in master_data["elements"] if p["element_type"] == 4]
+    top = rank_by_xp(forwards, projections)[:3]
+
+    with ThreadPoolExecutor(max_workers=max(1, len(top))) as pool:
+        forms = list(pool.map(lambda player: recent_form(fetch_player_history(player["id"])), top))
 
     return {
         "top_picks": [
@@ -374,10 +433,27 @@ def get_top_picks():
                 "goals_minus_xg": projections[player["id"]]["goals_minus_xg"],
                 "ownership_percent": player["selected_by_percent"],
                 "image_url": player_image(player),
+                "last_gameweek": forms[rank],
             }
-            for rank, player in enumerate(rank_by_xp(forwards, projections)[:3])
+            for rank, player in enumerate(top)
         ]
     }
+
+
+def availability_severity(chance):
+    """How worried to be about a chance of playing: 75% is a small doubt, 50% a real one."""
+    if chance >= 75:
+        return "minor"
+    if chance >= 50:
+        return "doubtful"
+    return "out"
+
+
+RISK_COPY = {
+    "minor": ("Injury watch", "Likely to play. Check team news before the deadline before spending a transfer on him."),
+    "doubtful": ("Transfer out?", "A coin flip. Have cover ready, or move him if you need a certain starter."),
+    "out": ("Transfer out", "Unlikely to play. Worth replacing unless he is back very soon."),
+}
 
 
 @app.get("/api/risk-alerts")
@@ -394,14 +470,23 @@ def get_transfer_out_alert():
         return {"alert": None}
 
     critical_player = max(flagged_players, key=lambda p: float(p["selected_by_percent"]))
+    chance = critical_player["chance_of_playing_next_round"]
+    severity = availability_severity(chance)
+    label, advice = RISK_COPY[severity]
+    news = (critical_player["news"] or "").strip()
     return {
         "alert": {
-            "name": critical_player["second_name"],
+            "name": critical_player["web_name"],  # "João Pedro", not "Junqueira de Jesus"
             "full_name": full_name(critical_player),
-            "reason": critical_player["news"],
-            "chance": f"{critical_player['chance_of_playing_next_round']}%",
+            "reason": news,
+            "headline": news.split(" - ")[0] if news else "Fitness doubt",
+            "chance": f"{chance}%",
             "ownership": f"{critical_player['selected_by_percent']}%",
             "image_url": player_image(critical_player),
+            "severity": severity,
+            "label": label,
+            "advice": advice,
+            "context": "Most-owned player with an injury doubt right now",
         }
     }
 

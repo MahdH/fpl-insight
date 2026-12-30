@@ -1,4 +1,5 @@
 import copy
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import get_args
 
@@ -10,6 +11,14 @@ from app.model import project_players
 from app.planner import CHIPS
 from app.squad import OptimisationError
 from tests.conftest import weakest_squad
+
+
+def result(round_, points, goals=0, assists=0, minutes=90, played=True):
+    return {"round": round_, "total_points": points, "goals_scored": goals, "assists": assists, "minutes": minutes,
+            "team_h_score": 1 if played else None}
+
+
+PLAYER_RESULTS = [result(4, 2), result(5, 6, assists=1), result(6, 9, goals=1), result(7, 12, goals=2), result(8, 0, played=False)]
 
 
 @pytest.fixture
@@ -28,6 +37,8 @@ def client(world, monkeypatch):
     monkeypatch.setattr(main, "fetch_manager_picks", lambda manager_id, gw: squad if manager_id == 43024 else None)
     monkeypatch.setattr(main, "fetch_manager_entry", lambda manager_id: entry if manager_id == 43024 else None)
     monkeypatch.setattr(main, "fetch_manager_history", lambda manager_id: None)
+    # Only the elite forward has results to show; everyone else has none, as a new signing would.
+    monkeypatch.setattr(main, "fetch_player_history", lambda player_id: PLAYER_RESULTS if player_id == 10 else None)
     return TestClient(main.app)
 
 
@@ -70,6 +81,50 @@ def test_top_picks_are_ranked_forwards_without_injuries(client):
     assert picks[1]["name"].startswith(("F", "M")) and "Player12" not in {p["name"] for p in picks}
     for key in ("name", "position", "price", "projected_points", "custom_index", "xp_next", "ownership_percent", "image_url"):
         assert key in picks[0]
+
+
+def test_top_picks_show_the_last_gameweek_and_the_games_before(client):
+    picks = client.get("/api/top-picks").json()["top_picks"]
+    last = picks[0]["last_gameweek"]
+    assert (last["gameweek"], last["points"], last["goals"], last["assists"]) == (7, 12, 2, 0)
+    assert [r["points"] for r in last["recent"]] == [6, 9, 12]  # the last three finished gameweeks
+    assert picks[1]["last_gameweek"] is None  # no results yet is fine, not an error
+
+
+def test_recent_form_adds_up_a_double_gameweek_and_ignores_unplayed_fixtures():
+    history = [result(5, 3), result(6, 2, assists=1), result(6, 7, goals=1), result(7, 0, played=False)]
+    form = main.recent_form(history)
+    assert (form["gameweek"], form["points"], form["goals"], form["assists"], form["minutes"]) == (6, 9, 1, 1, 180)
+    assert main.recent_form([]) is None and main.recent_form(None) is None
+
+
+def test_next_deadline_is_the_first_one_still_to_come():
+    master = {"events": [
+        {"id": 1, "name": "Gameweek 1", "deadline_time": "2026-12-29T18:00:00Z"},
+        {"id": 3, "name": "Gameweek 3", "deadline_time": "2027-01-08T18:30:00Z"},
+        {"id": 2, "name": "Gameweek 2", "deadline_time": "2027-01-01T18:30:00Z"},
+        {"id": 4},  # no deadline published
+    ]}
+    now = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
+    assert main.next_deadline(master, now) == {"gameweek": 2, "name": "Gameweek 2", "deadline": "2027-01-01T18:30:00Z"}
+    assert main.next_deadline(master, datetime(2027, 6, 1, tzinfo=timezone.utc)) is None  # season over
+
+
+def test_system_status_reports_the_next_deadline(client, world, monkeypatch):
+    bootstrap, _ = world
+    monkeypatch.setattr(main, "fetch_master_fpl_data", lambda: {**bootstrap, "events": [
+        {"id": 8, "name": "Gameweek 8", "deadline_time": "2999-01-01T00:00:00Z"}]})
+    status = client.get("/api/system-status").json()
+    assert status["season_label"] and status["next_deadline"]["gameweek"] == 8
+
+
+def test_system_status_survives_the_fpl_api_being_down(client, monkeypatch):
+    def down():
+        raise main.requests.ConnectionError("down")
+
+    monkeypatch.setattr(main, "fetch_master_fpl_data", down)
+    status = client.get("/api/system-status").json()
+    assert status["season_label"] and status["next_deadline"] is None
 
 
 def test_single_name_player_does_not_crash(client):
@@ -192,6 +247,24 @@ def test_risk_alert_picks_most_owned_flagged_player(client):
     alert = client.get("/api/risk-alerts").json()["alert"]
     assert alert["name"] == "Player12"
     assert alert["chance"] == "0%"
+    assert alert["severity"] == "out" and alert["label"] == "Transfer out"
+    assert alert["headline"] == "Knee injury"
+
+
+@pytest.mark.parametrize("chance, severity", [(100, "minor"), (75, "minor"), (50, "doubtful"), (25, "out"), (0, "out")])
+def test_a_small_doubt_is_not_presented_like_an_injury(chance, severity):
+    assert main.availability_severity(chance) == severity
+
+
+def test_a_75_percent_player_gets_a_calm_message_with_the_injury(client, world):
+    bootstrap, _ = world
+    for player in bootstrap["elements"]:
+        if player["id"] == 12:  # the injured star recovers to a 75% doubt
+            player.update(status="d", chance_of_playing_next_round=75, news="Knee injury - 75% chance of playing")
+    alert = client.get("/api/risk-alerts").json()["alert"]
+    assert (alert["chance"], alert["severity"], alert["label"]) == ("75%", "minor", "Injury watch")
+    assert alert["headline"] == "Knee injury"
+    assert "team news" in alert["advice"]
 
 
 def test_endpoints_do_not_mutate_cached_data(client, world):
